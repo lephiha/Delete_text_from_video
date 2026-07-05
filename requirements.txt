@@ -1,0 +1,10 @@
+fastapi
+uvicorn[standard]
+python-multipart
+pywebview
+opencv-python
+numpy
+
+# Cài thêm khi cần dùng chế độ "Tự động phát hiện (OCR)":
+# paddleocr
+# paddlepaddle
