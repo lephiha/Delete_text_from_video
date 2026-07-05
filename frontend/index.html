@@ -25,6 +25,18 @@
   .right { width: 320px; border-left: 1px solid var(--border); padding: 20px; overflow-y: auto; background: var(--panel); }
   .canvas-wrap { position: relative; max-width: 100%; }
   canvas { max-width: 100%; border: 1px solid var(--border); border-radius: 8px; cursor: crosshair; background: #000; }
+  .video-wrap { position: relative; max-width: 100%; }
+  .video-wrap video { max-width: 100%; display: block; border-radius: 8px; background: #000; }
+  .video-wrap canvas {
+    position: absolute; top: 0; left: 0; border: none; border-radius: 0;
+    cursor: crosshair; background: transparent; pointer-events: auto;
+  }
+  .box-item { display: flex; flex-direction: column; gap: 4px; padding: 8px 0; border-bottom: 1px solid var(--border); }
+  .box-item .box-row { display: flex; justify-content: space-between; align-items: center; }
+  .box-item input[type=text] {
+    width: 100%; padding: 6px 8px; border-radius: 6px; border: 1px solid var(--border);
+    background: var(--bg); color: var(--text); font-size: 12px;
+  }
   .drop-zone {
     border: 2px dashed var(--border); border-radius: 12px; padding: 60px;
     text-align: center; color: var(--muted); cursor: pointer; width: 100%; max-width: 480px;
@@ -47,7 +59,6 @@
   button:disabled { opacity: .4; cursor: not-allowed; }
   button.secondary { background: transparent; border: 1px solid var(--border); color: var(--text); margin-top: 8px; }
   .box-list { font-size: 12px; color: var(--muted); }
-  .box-item { display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid var(--border); }
   .box-item span.del { color: var(--accent2); cursor: pointer; }
   .progress-wrap { margin-top: 16px; }
   .progress-bar { height: 8px; background: var(--border); border-radius: 4px; overflow: hidden; }
@@ -59,7 +70,7 @@
 <body>
 
 <header>
-  <h1>🧹 Xóa Text Trong Video</h1>
+  <h1>🧹Lê Phi Hà - App loại bỏ text/ảnh trong video</h1>
   <span class="badge">CPU mode</span>
 </header>
 
@@ -91,7 +102,13 @@
 
     <div class="section" id="boxSection" style="display:none">
       <h3>Vùng đã khoanh</h3>
-      <div class="hint" style="margin-bottom:8px">Kéo chuột trên video để vẽ khung. Vẽ nhiều khung nếu có nhiều vùng text.</div>
+      <div class="hint" style="margin-bottom:8px">Tua/xem video để tìm đúng đoạn có logo, sau đó bấm "Bật vẽ khung" rồi kéo chuột vẽ. Vẽ nhiều khung nếu có nhiều vị trí/nhiều đoạn khác nhau.</div>
+      <label class="mode-option" id="drawToggleWrap" style="margin-bottom:14px">
+        <input type="checkbox" id="drawToggle">
+        <div>🖊️ Bật vẽ khung
+          <small>Tắt = tua/play video bình thường. Bật = tạm dừng video, kéo chuột để vẽ khung.</small>
+        </div>
+      </label>
       <div class="box-list" id="boxList"></div>
     </div>
 
@@ -109,10 +126,9 @@
 <script>
 const API = "http://127.0.0.1:8811";
 let videoId = null, videoInfo = null;
-let boxes = []; // {x,y,w,h} theo tọa độ ảnh gốc
+let boxes = []; // {x,y,w,h,text} theo tọa độ video gốc
 let mode = "static";
-let img = new Image();
-let canvas, ctx;
+let videoEl, canvas, ctx;
 let drawing = false, startX, startY;
 let displayScale = 1;
 
@@ -136,30 +152,41 @@ async function handleFile(file) {
   if (!res.ok) { alert("Upload lỗi: " + (await res.text())); return; }
   const data = await res.json();
   videoId = data.video_id; videoInfo = data.info;
-  loadPreview();
+  setupVideo();
 }
 
-async function loadPreview() {
-  const res = await fetch(`${API}/api/preview/${videoId}?frame=0`);
-  const data = await res.json();
-  img.onload = () => setupCanvas();
-  img.src = "data:image/jpeg;base64," + data.image_b64;
-}
-
-function setupCanvas() {
+function setupVideo() {
   leftPane.innerHTML = "";
   const wrap = document.createElement("div");
-  wrap.className = "canvas-wrap";
+  wrap.className = "video-wrap";
+
+  videoEl = document.createElement("video");
+  videoEl.src = `${API}/api/video/${videoId}`;
+  videoEl.controls = true;
+  videoEl.preload = "metadata";
+
   canvas = document.createElement("canvas");
-  const maxW = Math.min(window.innerWidth - 380, 900);
-  displayScale = Math.min(1, maxW / img.width);
-  canvas.width = img.width * displayScale;
-  canvas.height = img.height * displayScale;
+  ctx = canvas.getContext("2d");
+  canvas.style.pointerEvents = "none"; // mặc định để video controls (play/tua) hoạt động bình thường
+
+  wrap.appendChild(videoEl);
   wrap.appendChild(canvas);
   leftPane.appendChild(wrap);
-  ctx = canvas.getContext("2d");
-  redraw();
 
+  const syncCanvasSize = () => {
+    const w = videoEl.clientWidth, h = videoEl.clientHeight;
+    if (!w || !h) return;
+    canvas.width = w;
+    canvas.height = h;
+    displayScale = w / videoInfo.width;
+    redraw();
+  };
+
+  videoEl.addEventListener("loadedmetadata", syncCanvasSize);
+  videoEl.addEventListener("resize", syncCanvasSize);
+  window.addEventListener("resize", syncCanvasSize);
+
+  // Chỉ cho vẽ khung ở mode tĩnh. Người dùng tua/pause video tới đoạn có logo rồi vẽ.
   canvas.addEventListener("mousedown", e => {
     if (mode !== "static") return;
     const r = canvas.getBoundingClientRect();
@@ -182,7 +209,7 @@ function setupCanvas() {
     const bx = Math.min(startX, x) / displayScale, by = Math.min(startY, y) / displayScale;
     const bw = Math.abs(x - startX) / displayScale, bh = Math.abs(y - startY) / displayScale;
     if (bw > 4 && bh > 4) {
-      boxes.push({ x: Math.round(bx), y: Math.round(by), w: Math.round(bw), h: Math.round(bh) });
+      boxes.push({ x: Math.round(bx), y: Math.round(by), w: Math.round(bw), h: Math.round(bh), text: "" });
       renderBoxList();
     }
     redraw();
@@ -192,10 +219,22 @@ function setupCanvas() {
   document.getElementById("boxSection").style.display = "block";
   document.getElementById("actionSection").style.display = "block";
   updateModeUI();
+
+  const drawToggle = document.getElementById("drawToggle");
+  drawToggle.checked = false;
+  drawToggle.addEventListener("change", () => {
+    if (drawToggle.checked) {
+      videoEl.pause();
+      canvas.style.pointerEvents = "auto";
+      canvas.style.cursor = "crosshair";
+    } else {
+      canvas.style.pointerEvents = "none";
+    }
+  });
 }
 
 function redraw() {
-  ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
   ctx.strokeStyle = "#ff5c7a"; ctx.lineWidth = 2;
   boxes.forEach(b => {
     ctx.strokeRect(b.x * displayScale, b.y * displayScale, b.w * displayScale, b.h * displayScale);
@@ -205,11 +244,19 @@ function redraw() {
 function renderBoxList() {
   const el = document.getElementById("boxList");
   if (boxes.length === 0) { el.innerHTML = '<div class="hint">Chưa có vùng nào</div>'; return; }
-  el.innerHTML = boxes.map((b, i) =>
-    `<div class="box-item"><span>Vùng ${i + 1}: ${b.w}×${b.h}px</span><span class="del" onclick="removeBox(${i})">Xóa</span></div>`
-  ).join("");
+  el.innerHTML = boxes.map((b, i) => `
+    <div class="box-item">
+      <div class="box-row">
+        <span>Vùng ${i + 1}: ${b.w}×${b.h}px</span>
+        <span class="del" onclick="removeBox(${i})">Xóa</span>
+      </div>
+      <input type="text" placeholder="(Tùy chọn) Chèn text mới vào đây, để trống nếu chỉ xóa"
+             value="${b.text || ''}" oninput="updateBoxText(${i}, this.value)">
+    </div>
+  `).join("");
 }
 function removeBox(i) { boxes.splice(i, 1); renderBoxList(); redraw(); }
+function updateBoxText(i, value) { boxes[i].text = value; }
 
 document.querySelectorAll(".mode-option").forEach(el => {
   el.addEventListener("click", () => {
@@ -230,9 +277,12 @@ document.getElementById("processBtn").addEventListener("click", async () => {
   if (mode === "static" && boxes.length === 0) { alert("Hãy khoanh ít nhất 1 vùng text trước."); return; }
   document.getElementById("processBtn").disabled = true;
   document.getElementById("progressWrap").style.display = "block";
+  const overlays = boxes
+    .filter(b => b.text && b.text.trim())
+    .map(b => ({ x: b.x, y: b.y, w: b.w, h: b.h, text: b.text.trim(), font_size: 28 }));
   const res = await fetch(`${API}/api/process`, {
     method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ video_id: videoId, mode, boxes })
+    body: JSON.stringify({ video_id: videoId, mode, boxes, overlays })
   });
   if (!res.ok) { alert("Lỗi: " + (await res.text())); document.getElementById("processBtn").disabled = false; return; }
   const { job_id } = await res.json();

@@ -1,39 +1,269 @@
-# Text Remover — Xóa text/watermark trong video (CPU-only)
+# Text Remover — Xóa Text / Watermark Trong Video (CPU-only)
 
-## Chạy thử (dev)
+Ứng dụng desktop giúp xóa logo, watermark hoặc phụ đề khỏi video bằng OpenCV Inpainting, đồng thời hỗ trợ chèn text mới vào vị trí vừa xóa. Thiết kế để chạy hoàn toàn trên **CPU**, không yêu cầu GPU.
+
+---
+
+## Tính năng
+
+- Xóa logo / watermark cố định.
+- Xóa phụ đề (hard subtitle) bằng OCR.
+- Chèn text mới (hỗ trợ tiếng Việt Unicode).
+- Preview video trực tiếp, có thể Play / Pause / tua timeline.
+- Giao diện desktop bằng PyWebView.
+- Giữ nguyên audio gốc sau khi xử lý.
+
+---
+
+# Cài đặt
+
+## 1. Cài Python
+
+Khuyến nghị Python **3.11.x**
+
+## 2. Cài FFmpeg
+
+Yêu cầu máy đã cài **FFmpeg** và thêm vào **PATH**.
+
+Kiểm tra:
+
 ```bash
-pip install -r requirements.txt
-python desktop.py
+ffmpeg -version
 ```
-Yêu cầu máy đã cài **ffmpeg** (thêm vào PATH).
 
-## Cách hoạt động
-- **Chế độ "Vùng cố định"**: bạn khoanh 1 hoặc nhiều khung trên frame đầu video (logo, watermark ở vị trí cố định). Khung đó được áp dụng để inpaint cho toàn bộ video — nhanh, ổn định, không cần OCR.
-- **Chế độ "Tự động phát hiện (OCR)"**: dùng PaddleOCR để tìm vị trí text mỗi N frame (mặc định 5 frame/lần, đỡ tốn CPU), rồi inpaint theo mask đó. Hợp cho hardsub/phụ đề chạy theo lời thoại. **Cần cài thêm** `paddleocr` + `paddlepaddle` (comment sẵn trong requirements.txt) — chưa cài thì chế độ này sẽ báo lỗi khi chọn.
-- Engine inpaint: `cv2.inpaint` (Telea) — nhẹ, chạy được real-time-ish trên CPU. Chất lượng ổn với vùng nhỏ/trung bình (logo, phụ đề 1-2 dòng). Với vùng lớn/nền phức tạp, kết quả có thể hơi mờ — đây là giới hạn tự nhiên khi không có GPU để chạy model nặng như ProPainter/LaMa.
-- Audio gốc được giữ nguyên (mux lại bằng ffmpeg, không re-encode).
+Nếu hiển thị thông tin phiên bản là đã cài thành công.
 
-## Đóng gói thành .exe (PyInstaller + Inno Setup — giống pattern các app khác)
+---
+
+## 3. Cài thư viện
+
+Windows:
+
 ```bash
-pyinstaller --name TextRemover --windowed --onedir ^
+py -m pip install -r requirements.txt
+```
+
+Linux/macOS:
+
+```bash
+python3 -m pip install -r requirements.txt
+```
+
+---
+
+# Chạy ứng dụng
+
+Windows
+
+```bash
+py desktop.py
+```
+
+Linux/macOS
+
+```bash
+python3 desktop.py
+```
+
+---
+
+# Các chế độ xử lý
+
+## 1. Vùng cố định (Static Region)
+
+Người dùng tự khoanh một hoặc nhiều vùng trên frame đầu tiên.
+
+Các vùng này sẽ được áp dụng cho toàn bộ video.
+
+Thích hợp cho:
+
+- Logo
+- Watermark
+- Text đứng yên
+
+Ưu điểm
+
+- Rất nhanh
+- Không cần OCR
+- Tiêu tốn ít CPU
+
+---
+
+## 2. Tự động phát hiện (OCR)
+
+Sử dụng PaddleOCR để phát hiện text định kỳ (mặc định mỗi vài frame).
+
+Thích hợp cho:
+
+- Hard subtitle
+- Text chạy theo lời thoại
+
+Nếu chưa cài PaddleOCR, chế độ này sẽ không hoạt động.
+
+Cài thêm:
+
+```bash
+py -m pip install paddleocr paddlepaddle==3.2.2
+```
+
+---
+
+# Engine xử lý
+
+## OCR
+
+- PaddleOCR
+
+## Inpainting
+
+Sử dụng:
+
+```python
+cv2.inpaint(..., cv2.INPAINT_TELEA)
+```
+
+Ưu điểm
+
+- Chạy được trên CPU
+- Không yêu cầu GPU
+- Tốc độ tốt với logo và phụ đề
+
+Lưu ý
+
+Với vùng xóa lớn hoặc nền chuyển động phức tạp, chất lượng sẽ giảm. Đây là giới hạn của OpenCV Inpainting.
+
+---
+
+# Chèn text mới
+
+Sau khi xóa, ứng dụng có thể chèn text mới vào đúng vị trí.
+
+Sử dụng Pillow (PIL) để:
+
+- hỗ trợ Unicode
+- hiển thị tiếng Việt có dấu
+- chọn font tùy ý
+
+---
+
+# Audio
+
+Video sau khi xử lý sẽ:
+
+- giữ nguyên audio gốc
+- ghép lại bằng FFmpeg
+- không thay đổi nội dung âm thanh
+
+---
+
+# Preview
+
+Ứng dụng sử dụng thẻ `<video>` thay vì ảnh tĩnh.
+
+Hỗ trợ:
+
+- Play
+- Pause
+- Seek
+- Timeline
+- Preview trong quá trình thao tác
+
+Có thêm nút **Bật vẽ khung** để chuyển đổi giữa:
+
+- chế độ xem video
+- chế độ chỉnh sửa vùng
+
+Tránh việc canvas che mất các nút điều khiển video.
+
+---
+
+# Đóng gói thành EXE
+
+PyInstaller:
+
+```bash
+py -m PyInstaller ^
+  --name TextRemover ^
+  --windowed ^
+  --onedir ^
   --add-data "frontend;frontend" ^
   --add-data "backend;backend" ^
   desktop.py
 ```
-Sau đó dùng Inno Setup để tạo installer từ thư mục `dist/TextRemover`, tương tự app Auto Translate Video / Blind Watermark.
 
-## Nâng cấp sau này (nếu cần chất lượng cao hơn)
-- Nếu sau này có máy có GPU: thay `cv2.inpaint` trong `backend/processor.py` bằng **ProPainter** hoặc **LaMa** — chất lượng cao hơn nhiều, đặc biệt với vùng lớn/nền chuyển động phức tạp.
-- Với mode OCR, có thể track box giữa các frame (thay vì giữ nguyên mask N frame) để giảm giật khi text di chuyển nhanh.
+Sau khi build:
 
-## Cấu trúc project
+```
+dist/
+└── TextRemover/
+```
+
+Có thể dùng **Inno Setup** để tạo installer.
+
+---
+
+# Hạn chế hiện tại
+
+- Chỉ tối ưu cho CPU.
+- Không phù hợp với vùng xóa quá lớn.
+- OCR sẽ chậm hơn đáng kể so với chế độ vùng cố định.
+- Chất lượng phụ thuộc vào nền phía sau vùng bị xóa.
+
+---
+
+# Hướng phát triển
+
+Nếu có GPU, có thể thay thế OpenCV Inpainting bằng:
+
+- ProPainter
+- LaMa
+- STTN
+
+để cải thiện chất lượng đối với:
+
+- vùng lớn
+- nền phức tạp
+- camera chuyển động
+
+Ngoài ra có thể bổ sung:
+
+- Tracking box giữa các frame.
+- Batch processing nhiều video.
+- Export nhiều định dạng.
+- Tùy chỉnh font, màu và hiệu ứng text.
+
+---
+
+# Cấu trúc project
+
 ```
 text_remover_app/
-  backend/
-    main.py        # FastAPI: upload, preview, process, download
-    processor.py    # logic lõi: mask, inpaint, mux audio
-  frontend/
-    index.html       # UI: upload + vẽ khung + theo dõi tiến trình
-  desktop.py          # entry point pywebview + uvicorn
-  requirements.txt
+│
+├── backend/
+│   ├── main.py          # FastAPI API
+│   └── processor.py     # OCR, Inpaint, Render, FFmpeg
+│
+├── frontend/
+│   └── index.html       # Giao diện
+│
+├── desktop.py           # PyWebView + Uvicorn
+│
+├── requirements.txt
+│
+└── README.md
 ```
+
+---
+
+# Công nghệ sử dụng
+
+- Python 3.11
+- FastAPI
+- OpenCV
+- PaddleOCR
+- Pillow
+- FFmpeg
+- PyWebView
+- HTML / CSS / JavaScript
+- PyInstaller
+- Inno Setup

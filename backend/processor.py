@@ -7,12 +7,14 @@ Có thể nâng cấp sau bằng LaMa nếu cần chất lượng cao hơn (ch�
 """
 import os
 import cv2
+import numpy as np
 import base64
 import subprocess
 import tempfile
 import shutil
 from dataclasses import dataclass, field
 from typing import List, Optional, Callable
+from PIL import Image, ImageDraw, ImageFont
 
 # ---------- Data structures ----------
 
@@ -29,12 +31,23 @@ class Box:
 
 
 @dataclass
+class TextOverlay:
+    """Text mới sẽ vẽ đè vào đúng vị trí vừa xóa (VD phụ đề dịch)."""
+    box: Box
+    text: str
+    font_size: int = 28
+    text_color: tuple = (255, 255, 255)   # RGB
+    bg_color: Optional[tuple] = (0, 0, 0)  # RGB nền, None = không vẽ nền
+
+
+@dataclass
 class Job:
     job_id: str
     video_path: str
     output_path: str
     mode: str  # "static" | "auto_ocr"
     static_boxes: List[Box] = field(default_factory=list)
+    overlays: List[TextOverlay] = field(default_factory=list)
     status: str = "pending"  # pending|running|done|error
     progress: float = 0.0
     error: Optional[str] = None
@@ -71,7 +84,6 @@ def get_preview_frame_b64(video_path: str, frame_index: int = 0) -> str:
 # ---------- Mask building ----------
 
 def cv2_zeros(h, w):
-    import numpy as np
     return np.zeros((h, w), dtype="uint8")
 
 
@@ -83,6 +95,73 @@ def build_static_mask(frame_shape, boxes: List[Box]):
         rx2, ry2 = min(w, rx + rw), min(h, ry + rh)
         mask[ry:ry2, rx:rx2] = 255
     return mask
+
+
+# ---------- Vẽ text mới (hỗ trợ tiếng Việt có dấu) ----------
+
+_FONT_CANDIDATES = [
+    "arial.ttf",           # Windows
+    "seguisym.ttf",        # Windows fallback
+    "DejaVuSans-Bold.ttf", # Linux
+    "DejaVuSans.ttf",
+]
+_font_cache = {}
+
+
+def _get_font(size: int):
+    if size in _font_cache:
+        return _font_cache[size]
+    font = None
+    for name in _FONT_CANDIDATES:
+        try:
+            font = ImageFont.truetype(name, size)
+            break
+        except Exception:
+            continue
+    if font is None:
+        font = ImageFont.load_default()
+    _font_cache[size] = font
+    return font
+
+
+def draw_text_overlay(frame, overlay: TextOverlay):
+    """Vẽ text (có dấu tiếng Việt) đè lên đúng vùng box vừa inpaint.
+    Dùng PIL vì cv2.putText không hỗ trợ Unicode/dấu tiếng Việt."""
+    img_pil = Image.fromarray(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB))
+    draw = ImageDraw.Draw(img_pil)
+    font = _get_font(overlay.font_size)
+    b = overlay.box
+
+    if overlay.bg_color is not None:
+        draw.rectangle([b.x, b.y, b.x + b.w, b.y + b.h], fill=overlay.bg_color)
+
+    # Căn giữa chữ theo chiều dọc trong box, xuống dòng nếu text dài hơn box
+    lines = _wrap_text(draw, overlay.text, font, b.w)
+    line_height = font.size + 4
+    total_h = line_height * len(lines)
+    start_y = b.y + max(0, (b.h - total_h) // 2)
+    for i, line in enumerate(lines):
+        tw = draw.textlength(line, font=font)
+        tx = b.x + max(0, (b.w - tw) // 2)
+        draw.text((tx, start_y + i * line_height), line, font=font, fill=overlay.text_color)
+
+    return cv2.cvtColor(np.array(img_pil), cv2.COLOR_RGB2BGR)
+
+
+def _wrap_text(draw, text, font, max_width):
+    """Tự xuống dòng cho vừa chiều rộng box."""
+    words = text.split()
+    lines, cur = [], ""
+    for word in words:
+        trial = f"{cur} {word}".strip()
+        if draw.textlength(trial, font=font) <= max_width or not cur:
+            cur = trial
+        else:
+            lines.append(cur)
+            cur = word
+    if cur:
+        lines.append(cur)
+    return lines or [text]
 
 
 _ocr_engine = None
@@ -188,6 +267,9 @@ def process_video(
                 out_frame = inpaint_frame(frame, mask)
             else:
                 out_frame = frame
+
+            for overlay in job.overlays:
+                out_frame = draw_text_overlay(out_frame, overlay)
 
             writer.write(out_frame)
             frame_idx += 1

@@ -4,6 +4,7 @@ python-multipart
 pywebview
 opencv-python
 numpy
+Pillow
 
 # Cài thêm khi cần dùng chế độ "Tự động phát hiện (OCR)":
 # paddleocr
