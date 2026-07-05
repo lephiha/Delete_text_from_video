@@ -1,0 +1,275 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<title>Xóa Text Trong Video</title>
+<style>
+  :root {
+    --bg: #0f1115; --panel: #171a21; --border: #262b36;
+    --accent: #4f8cff; --accent2: #ff5c7a; --text: #e8eaf0; --muted: #8890a0;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; font-family: -apple-system, "Segoe UI", Roboto, sans-serif;
+    background: var(--bg); color: var(--text); display: flex; flex-direction: column;
+    height: 100vh;
+  }
+  header {
+    padding: 14px 20px; border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; gap: 12px;
+  }
+  header h1 { font-size: 16px; margin: 0; font-weight: 600; }
+  header .badge { font-size: 11px; color: var(--muted); border: 1px solid var(--border); padding: 2px 8px; border-radius: 20px; }
+  main { flex: 1; display: flex; overflow: hidden; }
+  .left { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 20px; overflow: auto; }
+  .right { width: 320px; border-left: 1px solid var(--border); padding: 20px; overflow-y: auto; background: var(--panel); }
+  .canvas-wrap { position: relative; max-width: 100%; }
+  canvas { max-width: 100%; border: 1px solid var(--border); border-radius: 8px; cursor: crosshair; background: #000; }
+  .drop-zone {
+    border: 2px dashed var(--border); border-radius: 12px; padding: 60px;
+    text-align: center; color: var(--muted); cursor: pointer; width: 100%; max-width: 480px;
+  }
+  .drop-zone:hover { border-color: var(--accent); color: var(--text); }
+  input[type=file] { display: none; }
+  .section { margin-bottom: 22px; }
+  .section h3 { font-size: 12px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); margin: 0 0 10px; }
+  .mode-option {
+    display: flex; align-items: flex-start; gap: 10px; padding: 10px; border: 1px solid var(--border);
+    border-radius: 8px; margin-bottom: 8px; cursor: pointer;
+  }
+  .mode-option.active { border-color: var(--accent); background: rgba(79,140,255,.08); }
+  .mode-option input { margin-top: 3px; }
+  .mode-option div small { color: var(--muted); display: block; margin-top: 2px; font-size: 11px; }
+  button {
+    width: 100%; padding: 11px; border: none; border-radius: 8px; background: var(--accent);
+    color: white; font-weight: 600; font-size: 14px; cursor: pointer;
+  }
+  button:disabled { opacity: .4; cursor: not-allowed; }
+  button.secondary { background: transparent; border: 1px solid var(--border); color: var(--text); margin-top: 8px; }
+  .box-list { font-size: 12px; color: var(--muted); }
+  .box-item { display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid var(--border); }
+  .box-item span.del { color: var(--accent2); cursor: pointer; }
+  .progress-wrap { margin-top: 16px; }
+  .progress-bar { height: 8px; background: var(--border); border-radius: 4px; overflow: hidden; }
+  .progress-fill { height: 100%; background: var(--accent); width: 0%; transition: width .3s; }
+  .status-text { font-size: 12px; color: var(--muted); margin-top: 6px; }
+  .hint { font-size: 12px; color: var(--muted); line-height: 1.5; }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>🧹 Xóa Text Trong Video</h1>
+  <span class="badge">CPU mode</span>
+</header>
+
+<main>
+  <div class="left" id="leftPane">
+    <div class="drop-zone" id="dropZone">
+      <div>📹 Kéo thả video vào đây hoặc bấm để chọn file</div>
+      <div style="font-size:11px;margin-top:8px;">MP4, MOV, MKV...</div>
+    </div>
+    <input type="file" id="fileInput" accept="video/*">
+  </div>
+
+  <div class="right">
+    <div class="section" id="modeSection" style="display:none">
+      <h3>Chế độ xóa text</h3>
+      <label class="mode-option active" data-mode="static">
+        <input type="radio" name="mode" value="static" checked>
+        <div>Vùng cố định (tĩnh)
+          <small>Bạn khoanh vùng logo/watermark 1 lần, áp dụng cho toàn video. Nhanh, chính xác.</small>
+        </div>
+      </label>
+      <label class="mode-option" data-mode="auto_ocr">
+        <input type="radio" name="mode" value="auto_ocr">
+        <div>Tự động phát hiện (OCR)
+          <small>Tự tìm phụ đề/text di chuyển bằng OCR mỗi vài frame. Chậm hơn, dùng cho hardsub.</small>
+        </div>
+      </label>
+    </div>
+
+    <div class="section" id="boxSection" style="display:none">
+      <h3>Vùng đã khoanh</h3>
+      <div class="hint" style="margin-bottom:8px">Kéo chuột trên video để vẽ khung. Vẽ nhiều khung nếu có nhiều vùng text.</div>
+      <div class="box-list" id="boxList"></div>
+    </div>
+
+    <div class="section" id="actionSection" style="display:none">
+      <button id="processBtn">Bắt đầu xóa text</button>
+      <button class="secondary" id="resetBtn">Chọn video khác</button>
+      <div class="progress-wrap" id="progressWrap" style="display:none">
+        <div class="progress-bar"><div class="progress-fill" id="progressFill"></div></div>
+        <div class="status-text" id="statusText">Đang xử lý...</div>
+      </div>
+    </div>
+  </div>
+</main>
+
+<script>
+const API = "http://127.0.0.1:8811";
+let videoId = null, videoInfo = null;
+let boxes = []; // {x,y,w,h} theo tọa độ ảnh gốc
+let mode = "static";
+let img = new Image();
+let canvas, ctx;
+let drawing = false, startX, startY;
+let displayScale = 1;
+
+const dropZone = document.getElementById("dropZone");
+const fileInput = document.getElementById("fileInput");
+const leftPane = document.getElementById("leftPane");
+
+dropZone.addEventListener("click", () => fileInput.click());
+dropZone.addEventListener("dragover", e => { e.preventDefault(); dropZone.style.borderColor = "var(--accent)"; });
+dropZone.addEventListener("drop", e => {
+  e.preventDefault();
+  if (e.dataTransfer.files.length) handleFile(e.dataTransfer.files[0]);
+});
+fileInput.addEventListener("change", e => { if (e.target.files.length) handleFile(e.target.files[0]); });
+
+async function handleFile(file) {
+  const fd = new FormData();
+  fd.append("file", file);
+  dropZone.innerHTML = "Đang tải video lên...";
+  const res = await fetch(`${API}/api/upload`, { method: "POST", body: fd });
+  if (!res.ok) { alert("Upload lỗi: " + (await res.text())); return; }
+  const data = await res.json();
+  videoId = data.video_id; videoInfo = data.info;
+  loadPreview();
+}
+
+async function loadPreview() {
+  const res = await fetch(`${API}/api/preview/${videoId}?frame=0`);
+  const data = await res.json();
+  img.onload = () => setupCanvas();
+  img.src = "data:image/jpeg;base64," + data.image_b64;
+}
+
+function setupCanvas() {
+  leftPane.innerHTML = "";
+  const wrap = document.createElement("div");
+  wrap.className = "canvas-wrap";
+  canvas = document.createElement("canvas");
+  const maxW = Math.min(window.innerWidth - 380, 900);
+  displayScale = Math.min(1, maxW / img.width);
+  canvas.width = img.width * displayScale;
+  canvas.height = img.height * displayScale;
+  wrap.appendChild(canvas);
+  leftPane.appendChild(wrap);
+  ctx = canvas.getContext("2d");
+  redraw();
+
+  canvas.addEventListener("mousedown", e => {
+    if (mode !== "static") return;
+    const r = canvas.getBoundingClientRect();
+    startX = e.clientX - r.left; startY = e.clientY - r.top;
+    drawing = true;
+  });
+  canvas.addEventListener("mousemove", e => {
+    if (!drawing) return;
+    const r = canvas.getBoundingClientRect();
+    const x = e.clientX - r.left, y = e.clientY - r.top;
+    redraw();
+    ctx.strokeStyle = "#4f8cff"; ctx.lineWidth = 2;
+    ctx.strokeRect(startX, startY, x - startX, y - startY);
+  });
+  canvas.addEventListener("mouseup", e => {
+    if (!drawing) return;
+    drawing = false;
+    const r = canvas.getBoundingClientRect();
+    const x = e.clientX - r.left, y = e.clientY - r.top;
+    const bx = Math.min(startX, x) / displayScale, by = Math.min(startY, y) / displayScale;
+    const bw = Math.abs(x - startX) / displayScale, bh = Math.abs(y - startY) / displayScale;
+    if (bw > 4 && bh > 4) {
+      boxes.push({ x: Math.round(bx), y: Math.round(by), w: Math.round(bw), h: Math.round(bh) });
+      renderBoxList();
+    }
+    redraw();
+  });
+
+  document.getElementById("modeSection").style.display = "block";
+  document.getElementById("boxSection").style.display = "block";
+  document.getElementById("actionSection").style.display = "block";
+  updateModeUI();
+}
+
+function redraw() {
+  ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+  ctx.strokeStyle = "#ff5c7a"; ctx.lineWidth = 2;
+  boxes.forEach(b => {
+    ctx.strokeRect(b.x * displayScale, b.y * displayScale, b.w * displayScale, b.h * displayScale);
+  });
+}
+
+function renderBoxList() {
+  const el = document.getElementById("boxList");
+  if (boxes.length === 0) { el.innerHTML = '<div class="hint">Chưa có vùng nào</div>'; return; }
+  el.innerHTML = boxes.map((b, i) =>
+    `<div class="box-item"><span>Vùng ${i + 1}: ${b.w}×${b.h}px</span><span class="del" onclick="removeBox(${i})">Xóa</span></div>`
+  ).join("");
+}
+function removeBox(i) { boxes.splice(i, 1); renderBoxList(); redraw(); }
+
+document.querySelectorAll(".mode-option").forEach(el => {
+  el.addEventListener("click", () => {
+    document.querySelectorAll(".mode-option").forEach(o => o.classList.remove("active"));
+    el.classList.add("active");
+    el.querySelector("input").checked = true;
+    mode = el.dataset.mode;
+    updateModeUI();
+  });
+});
+function updateModeUI() {
+  document.getElementById("boxSection").style.display = mode === "static" ? "block" : "none";
+}
+
+document.getElementById("resetBtn").addEventListener("click", () => location.reload());
+
+document.getElementById("processBtn").addEventListener("click", async () => {
+  if (mode === "static" && boxes.length === 0) { alert("Hãy khoanh ít nhất 1 vùng text trước."); return; }
+  document.getElementById("processBtn").disabled = true;
+  document.getElementById("progressWrap").style.display = "block";
+  const res = await fetch(`${API}/api/process`, {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ video_id: videoId, mode, boxes })
+  });
+  if (!res.ok) { alert("Lỗi: " + (await res.text())); document.getElementById("processBtn").disabled = false; return; }
+  const { job_id } = await res.json();
+  pollStatus(job_id);
+});
+
+async function pollStatus(jobId) {
+  const res = await fetch(`${API}/api/status/${jobId}`);
+  const data = await res.json();
+  document.getElementById("progressFill").style.width = (data.progress * 100).toFixed(0) + "%";
+  if (data.status === "running" || data.status === "pending") {
+    document.getElementById("statusText").innerText = `Đang xử lý... ${(data.progress * 100).toFixed(0)}%`;
+    setTimeout(() => pollStatus(jobId), 800);
+  } else if (data.status === "done") {
+    document.getElementById("statusText").innerHTML =
+      `✅ Xong! <a href="#" id="saveLink" style="color:var(--accent)">Lưu video...</a>`;
+    document.getElementById("saveLink").addEventListener("click", async (e) => {
+      e.preventDefault();
+      const link = e.target;
+      link.textContent = "Đang lưu...";
+      try {
+        const result = await window.pywebview.api.save_video(jobId);
+        if (result.ok) {
+          document.getElementById("statusText").innerHTML = `✅ Đã lưu tại: ${result.path}`;
+        } else {
+          link.textContent = "Lưu video...";
+          if (result.message !== "Đã hủy") alert("Lỗi khi lưu: " + result.message);
+        }
+      } catch (err) {
+        alert("Lỗi: " + err);
+        link.textContent = "Lưu video...";
+      }
+    });
+  } else {
+    document.getElementById("statusText").innerText = "❌ Lỗi: " + data.error;
+  }
+}
+</script>
+</body>
+</html>
